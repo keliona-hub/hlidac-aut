@@ -20,6 +20,13 @@ Omezení: jde o **nabídkové** ceny z inzerátů, ne skutečné prodejní. Výb
 a stav se nerozlišují. Pokud nejde zjistit model nebo rok, nebo je podobných inzerátů
 méně než `min_srovnani`, inzerát se neposílá.
 
+## Webový přehled (aplikace)
+
+Po každém běhu se sestaví stránka s nalezenými nabídkami (posledních 30 dní),
+kalkulačkou obvyklé ceny podle modelu a roku a statistikou trhu. Zveřejňuje se přes
+GitHub Pages z větve `data`: https://keliona-hub.github.io/hlidac-aut/
+V mobilu ji lze přidat na plochu (Sdílet → Přidat na plochu) a chová se jako aplikace.
+
 ## Nastavení
 
 Secrets (Settings → Secrets and variables → Actions):

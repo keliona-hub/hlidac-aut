@@ -41,11 +41,12 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
         run: python hlidac.py ${{ github.event_name == 'schedule' && '--denne' || '' }}
-      - name: Uložit databázi cen (větev "data")
+      - name: Uložit databázi cen a webový přehled (větev "data")
         if: always()
         run: |
           [ -f trh.json ] || exit 0
           mkdir -p /tmp/data && cp trh.json /tmp/data/
+          [ -d site ] && cp -r site/. /tmp/data/
           cd /tmp/data
           git init -q -b data
           git add trh.json

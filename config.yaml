@@ -26,10 +26,12 @@ hledani:
     km_do: 300000
     vyloucit: ["koupím", "koupim", "na díly", "na dily", "rozprodám", "rozprodam",
                "havarovan", "nepojízdn", "nepojizdn", "bez tp", "pronájem", "pronajem",
-               "splátk", "splatk", "leasing", "akontac"]
+               "splátk", "splatk", "leasing", "akontac", "závad", "zavad",
+               "poškozen", "poskozen", "nestartuje", "nejede", "vadn", "bez motoru",
+               "bez stk", "po požáru", "kroupy", "výměna", "vymena", "vyměním", "vymenim"]
     trzni_cena:
       pod_trhem_procent: 15
-      podezrele_levne_procent: 60
+      podezrele_levne_procent: 50
       min_srovnani: 5
     stranek_prvni_beh: 25
 
@@ -41,9 +43,11 @@ hledani:
     km_do: 300000
     vyloucit: ["koupím", "koupim", "na díly", "na dily", "rozprodám", "rozprodam",
                "havarovan", "nepojízdn", "nepojizdn", "bez tp", "pronájem", "pronajem",
-               "splátk", "splatk", "leasing", "akontac"]
+               "splátk", "splatk", "leasing", "akontac", "závad", "zavad",
+               "poškozen", "poskozen", "nestartuje", "nejede", "vadn", "bez motoru",
+               "bez stk", "po požáru", "kroupy", "výměna", "vymena", "vyměním", "vymenim"]
     trzni_cena:
       pod_trhem_procent: 15
-      podezrele_levne_procent: 60
+      podezrele_levne_procent: 50
       min_srovnani: 5
     stranek_prvni_beh: 25

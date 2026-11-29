@@ -23,6 +23,7 @@ import requests
 import yaml
 from bs4 import BeautifulSoup
 
+import dashboard
 from modely import rozpoznej
 
 ROOT = Path(__file__).parent
@@ -32,6 +33,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0 Safari/537.36")
 DNI_HISTORIE = 180       # jak staré inzeráty brát pro odhad tržní ceny
 MAX_PER_EMAIL = 300
+DNI_NABIDKY = 30         # jak dlouho držet nabídky ve webovém přehledu
 PAUZA = 1.0              # sekundy mezi dotazy (šetrně k Bazoši)
 
 
@@ -202,6 +204,21 @@ def db_usable(it: dict, s: dict) -> bool:
     return bool(it["model"] and it["price"] and 3000 <= it["price"] <= 10_000_000 and text_ok(it, s))
 
 
+def save_deals(data: dict, hits: list[dict], web: str):
+    """Uloží nalezené nabídky pro webový přehled (posledních DNI_NABIDKY dní)."""
+    today = date.today()
+    deals = {d["id"]: d for d in data.get("nabidky", [])
+             if (today - date.fromisoformat(d["d"])).days < DNI_NABIDKY}
+    for it in hits:
+        mv, n = it["market"]
+        deals.setdefault(it["id"], {
+            "id": it["id"], "w": web, "t": it["title"], "u": it["url"], "i": it["img"],
+            "p": it["price"], "m": mv, "n": n, "s": round(100 * (1 - it["price"] / mv)),
+            "y": it["year"], "k": it["km"], "l": it["location"], "d": today.isoformat(),
+        })
+    data["nabidky"] = sorted(deals.values(), key=lambda d: d["d"], reverse=True)
+
+
 # ---------------------------------------------------------------- e-mail
 
 def fmt_num(n):
@@ -332,6 +349,7 @@ def main():
               f"pod tržní cenou {len(hits)}, v databázi {len(db)}")
         if hits:
             found[name] = hits[:MAX_PER_EMAIL]
+        save_deals(data, hits, s.get("web", "auto"))
 
         # zapomenout staré inzeráty
         for k in [k for k, v in db.items() if v[4] < today - DNI_HISTORIE]:
@@ -352,6 +370,7 @@ def main():
             send_email(found)
 
     if not dry:
+        dashboard.build(data, config)
         DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
 
