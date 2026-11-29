@@ -1,35 +1,49 @@
 # Nastavení hledání. Každá položka = jeden hlídací dotaz.
 #
+# Hlídač posílá JEN inzeráty pod tržní cenou. Tržní cenu si počítá sám:
+# ukládá si všechny inzeráty (za jakoukoli cenu) a pro nový inzerát vezme
+# medián ceny stejného modelu, ±1 rok a podobný nájezd.
+#
 # web:       auto = auto.bazos.cz, motorky = motorky.bazos.cz
-# kategorie: seznam kategorií z URL Bazoše (např. skoda, bmw / silnicni, skutry)
-#            nebo "" = celý web (pozor: včetně náhradních dílů, pneu apod.)
-# hledat:    hledaný text (prázdné = vše)
-# cena_od / cena_do: cena v Kč
-# rok_od / rok_do / km_do: odhaduje se z textu inzerátu; když tam údaj není,
-#            inzerát se NEvyřadí (raději víc než míň)
-# psc + okruh_km: hledání v okolí (např. psc: "11000", okruh_km: 50)
-# vyloucit:  inzeráty obsahující tato slova se přeskočí
-# stranek:   max. stránek (po 40) v každé kategorii; končí dřív, když narazí na známé inzeráty
+# kategorie: kategorie z URL Bazoše (např. skoda, bmw / silnicni, skutry)
+# cena_od / cena_do: jaká cena vás zajímá (Kč)
+# km_do / rok_od:   nájezd a rok (zjišťuje se z textu inzerátu)
+# vyloucit:  inzeráty s těmito slovy se ignorují (i pro výpočet tržní ceny)
+# trzni_cena:
+#   pod_trhem_procent:        o kolik % musí být levnější než obvyklá cena
+#   podezrele_levne_procent:  ještě levnější = nejspíš chyba/podvod, neposílat
+#   min_srovnani:             kolik podobných inzerátů je potřeba pro odhad
+# stranek_prvni_beh: kolik stránek (po 40) stáhnout v každé kategorii napoprvé
 
 hledani:
-  - nazev: "Auta do 100 tis."
+  - nazev: "Auta pod tržní cenou"
     web: auto
     kategorie: [alfa, audi, bmw, chevrolet, citroen, dacia, fiat, ford, honda,
                 hyundai, kia, mazda, mercedes, mitsubishi, nissan, opel, peugeot,
                 renault, seat, skoda, suzuki, toyota, volkswagen, volvo, ostatni,
                 veterani]
-    hledat: ""
     cena_do: 100000
     km_do: 300000
-    vyloucit: ["koupím", "koupim", "na díly", "na dily", "rozprodám", "rozprodam"]
-    stranek: 5
+    vyloucit: ["koupím", "koupim", "na díly", "na dily", "rozprodám", "rozprodam",
+               "havarovan", "nepojízdn", "nepojizdn", "bez tp", "pronájem", "pronajem",
+               "splátk", "splatk", "leasing", "akontac"]
+    trzni_cena:
+      pod_trhem_procent: 15
+      podezrele_levne_procent: 60
+      min_srovnani: 5
+    stranek_prvni_beh: 25
 
-  - nazev: "Motorky do 100 tis."
+  - nazev: "Motorky pod tržní cenou"
     web: motorky
     kategorie: [silnicni, cestovni, chopper, enduro, skutry, mopedy, ctyrkolky,
                 trikolky, minibike, veterani]
-    hledat: ""
     cena_do: 100000
     km_do: 300000
-    vyloucit: ["koupím", "koupim", "na díly", "na dily", "rozprodám", "rozprodam"]
-    stranek: 5
+    vyloucit: ["koupím", "koupim", "na díly", "na dily", "rozprodám", "rozprodam",
+               "havarovan", "nepojízdn", "nepojizdn", "bez tp", "pronájem", "pronajem",
+               "splátk", "splatk", "leasing", "akontac"]
+    trzni_cena:
+      pod_trhem_procent: 15
+      podezrele_levne_procent: 60
+      min_srovnani: 5
+    stranek_prvni_beh: 25

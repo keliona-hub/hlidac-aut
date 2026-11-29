@@ -18,7 +18,7 @@ concurrency:
 jobs:
   hlidej:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,7 +26,14 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - name: Zkontrolovat nové inzeráty
+      - name: Načíst databázi cen
+        run: |
+          if git fetch --depth=1 origin data 2>/dev/null; then
+            git show FETCH_HEAD:trh.json > trh.json
+          else
+            echo "Databáze zatím neexistuje, vytvoří se při prvním běhu."
+          fi
+      - name: Zkontrolovat inzeráty
         env:
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
           SMTP_PORT: ${{ secrets.SMTP_PORT }}
@@ -34,12 +41,14 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
         run: python hlidac.py ${{ github.event_name == 'schedule' && '--denne' || '' }}
-      - name: Uložit seznam viděných inzerátů
+      - name: Uložit databázi cen (větev "data")
+        if: always()
         run: |
-          git config user.name "hlidac-bot"
-          git config user.email "hlidac-bot@users.noreply.github.com"
-          git add seen.json
-          git diff --cached --quiet && exit 0
-          git commit -m "Aktualizace viděných inzerátů"
-          git pull --rebase -X theirs origin main || true
-          git push
+          [ -f trh.json ] || exit 0
+          mkdir -p /tmp/data && cp trh.json /tmp/data/
+          cd /tmp/data
+          git init -q -b data
+          git add trh.json
+          git -c user.name="hlidac-bot" -c user.email="hlidac-bot@users.noreply.github.com" \
+            commit -qm "Databáze cen $(date -I)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

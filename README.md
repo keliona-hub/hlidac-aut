@@ -1,38 +1,39 @@
 # Hlídač aut (Bazoš)
 
-Každých ~10 minut zkontroluje auto.bazos.cz podle vašich filtrů a nové inzeráty pošle e-mailem
-(s fotkou, cenou, rokem, nájezdem a odkazem). Běží zdarma v cloudu přes GitHub Actions.
+Jednou denně kolem 15:00 projde auto.bazos.cz a motorky.bazos.cz a pošle e-mailem
+**jen vozidla, která jsou výrazně pod tržní cenou** (výchozí: aspoň o 15 % levnější).
+Běží zdarma v cloudu přes GitHub Actions.
 
-## Nasazení (jednorázově, ~5 minut)
+## Jak se počítá tržní cena
 
-1. Vytvořte na GitHubu **soukromý** repozitář a nahrajte do něj tyto soubory.
-2. V repozitáři: **Settings → Secrets and variables → Actions → New repository secret** a přidejte:
+Bazoš tržní cenu neuvádí, hlídač si ji odhaduje sám:
 
-   | Název | Hodnota |
-   |---|---|
-   | `SMTP_USER` | e-mail, ze kterého se posílá (např. váš účet na Seznamu) |
-   | `SMTP_PASS` | heslo k tomuto e-mailu (u Seznamu s dvoufázovým ověřením „heslo pro aplikace“) |
-   | `EMAIL_TO`  | kam chodí upozornění (může být víc adres oddělených čárkou) |
-   | `SMTP_HOST` | `smtp.seznam.cz` (Gmail: `smtp.gmail.com`) |
-   | `SMTP_PORT` | `465` |
+1. Každý den si uloží **všechny** nové inzeráty (za jakoukoli cenu) do databáze
+   (větev `data`, soubor `trh.json`; drží se 180 dní).
+2. Z názvu rozpozná značku a model, z textu rok výroby a nájezd.
+3. Pro nový inzerát v cenovém rozsahu najde podobné inzeráty: stejný model, ±1 rok,
+   podobný nájezd (±30 %, min. ±40 tis. km). Medián jejich cen = obvyklá cena.
+4. Pošle ho, pokud je aspoň o `pod_trhem_procent` levnější, ale ne o víc než
+   `podezrele_levne_procent` (to bývá chyba v ceně, podvod nebo auto na díly).
 
-3. **Actions → Hlídač aut → Run workflow.** První běh si jen zapamatuje stávající inzeráty,
-   další běhy už posílají e-mail jen na nové.
+Omezení: jde o **nabídkové** ceny z inzerátů, ne skutečné prodejní. Výbava, motor
+a stav se nerozlišují. Pokud nejde zjistit model nebo rok, nebo je podobných inzerátů
+méně než `min_srovnani`, inzerát se neposílá.
 
-## Úprava hledání
+## Nastavení
 
-Upravte `config.yaml` přímo na GitHubu (ikona tužky) a uložte; změna platí od dalšího běhu.
-Nové hledání se při prvním běhu taky jen „naučí“ stávající inzeráty, e-mail nepošle.
+Secrets (Settings → Secrets and variables → Actions):
+`SMTP_USER`, `SMTP_PASS`, `EMAIL_TO`, `SMTP_HOST` (`smtp.seznam.cz`), `SMTP_PORT` (`465`).
+
+Hledání se upravuje v `config.yaml` (přímo na GitHubu přes ikonu tužky).
+
+První běh (ruční „Run workflow“) trvá asi 20–30 minut: stahuje vzorek inzerátů
+pro odhad cen a e-mail neposílá. Další běhy trvají pár minut.
 
 ## Lokální vyzkoušení
 
 ```bash
 pip install -r requirements.txt
-python hlidac.py --dry-run   # vypíše shody a uloží náhled e-mailu, nic neposílá
+python hlidac.py            # první běh: naplní databázi
+python hlidac.py --dry-run  # vypíše nalezená vozidla a uloží náhled e-mailu, nic neposílá
 ```
-
-## Poznámky
-
-- Rok a nájezd se odhadují z textu inzerátu. Když v něm nejsou, inzerát se nevyřadí.
-- GitHub pozastaví naplánované běhy, pokud v repozitáři 60 dní nebyla žádná aktivita.
-  Tady to nehrozí, protože každý běh ukládá `seen.json`.
