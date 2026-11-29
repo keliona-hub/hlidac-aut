@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hlídač aut: sleduje nové inzeráty na auto.bazos.cz a posílá je e-mailem."""
+"""Hlídač aut: sleduje nové inzeráty na auto.bazos.cz a motorky.bazos.cz a posílá je e-mailem."""
 
 import json
 import os
@@ -16,25 +16,26 @@ import requests
 import yaml
 from bs4 import BeautifulSoup
 
-BASE = "https://auto.bazos.cz"
 ROOT = Path(__file__).parent
 CONFIG_FILE = ROOT / "config.yaml"
 SEEN_FILE = ROOT / "seen.json"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0 Safari/537.36")
 MAX_SEEN = 20000  # kolik ID si pamatovat
+MAX_PER_EMAIL = 60  # pojistka proti obřím e-mailům
 
 
 # ---------------------------------------------------------------- stahování
 
-def build_url(search: dict, offset: int) -> tuple[str, dict]:
-    kategorie = (search.get("kategorie") or "").strip("/")
+def build_url(search: dict, kategorie: str, offset: int) -> tuple[str, dict]:
+    web = search.get("web", "auto")
+    kategorie = (kategorie or "").strip("/")
     path = f"/{kategorie}/" if kategorie else "/"
     if offset:
         path += f"{offset}/"
     params = {
         "hledat": search.get("hledat", ""),
-        "rubriky": "auto",
+        "rubriky": web,
         "hlokalita": search.get("psc", ""),
         "humkreis": search.get("okruh_km", 25),
         "cenaod": search.get("cena_od", ""),
@@ -44,7 +45,7 @@ def build_url(search: dict, offset: int) -> tuple[str, dict]:
         "crp": "",
         "kitx": "ano",
     }
-    return BASE + path, params
+    return f"https://{web}.bazos.cz{path}", params
 
 
 def parse_price(text: str) -> int | None:
@@ -78,14 +79,23 @@ def parse_km(text: str) -> int | None:
 def fetch_listings(session: requests.Session, search: dict) -> list[dict]:
     results = []
     seen_ids = set()
-    for page in range(int(search.get("stranek", 1))):
-        url, params = build_url(search, page * 40)
-        r = session.get(url, params=params, timeout=30)
-        r.raise_for_status()
+    kategorie = search.get("kategorie") or ""
+    if isinstance(kategorie, str):
+        kategorie = [kategorie]
+    pages = [(k, p) for k in kategorie for p in range(int(search.get("stranek", 1)))]
+    for kat, page in pages:
+        url, params = build_url(search, kat, page * 40)
+        try:
+            r = session.get(url, params=params, timeout=30)
+            r.raise_for_status()
+        except requests.RequestException as e:
+            print(f"  {url}: {e}", file=sys.stderr)
+            continue
+        base = url.split(".cz/")[0] + ".cz"
         soup = BeautifulSoup(r.text, "html.parser")
         boxes = soup.select("div.inzeraty.inzeratyflex")
         if not boxes:
-            break
+            continue
         for box in boxes:
             a = box.select_one("h2.nadpis a")
             if not a:
@@ -105,7 +115,7 @@ def fetch_listings(session: requests.Session, search: dict) -> list[dict]:
             results.append({
                 "id": m.group(1),
                 "title": title,
-                "url": href if href.startswith("http") else BASE + href,
+                "url": href if href.startswith("http") else base + href,
                 "img": img["src"] if img else "",
                 "desc": desc,
                 "price": parse_price(cena.get_text()) if cena else None,
@@ -116,7 +126,7 @@ def fetch_listings(session: requests.Session, search: dict) -> list[dict]:
                 "year": parse_year(title + " " + desc),
                 "km": parse_km(title + " " + desc),
             })
-        time.sleep(2)  # šetrně k serveru
+        time.sleep(1)  # šetrně k serveru
     return results
 
 
@@ -173,7 +183,7 @@ def render_email(found: dict[str, list[dict]]) -> str:
 <div style="font-size:13px;color:#555">{info}</div>
 <div style="font-size:13px;color:#333;margin-top:6px">{escape(it['desc'][:220])}…</div>
 </td></tr></table>""")
-    parts.append('<p style="font-size:12px;color:#888">Hlídač aut · auto.bazos.cz</p></div>')
+    parts.append('<p style="font-size:12px;color:#888">Hlídač aut · Bazoš</p></div>')
     return "".join(parts)
 
 
@@ -187,7 +197,7 @@ def send_email(found: dict[str, list[dict]]):
 
     first = next(iter(found.values()))[0]
     subject = (f"🚗 {first['title'][:60]} – {first['price_text']}" if total == 1
-               else f"🚗 {total} nových aut na Bazoši")
+               else f"🚗 {total} nových inzerátů na Bazoši")
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
     msg["From"] = user
@@ -215,7 +225,6 @@ def main():
     dry = "--dry-run" in sys.argv
     config = yaml.safe_load(CONFIG_FILE.read_text(encoding="utf-8"))
     seen_data = json.loads(SEEN_FILE.read_text()) if SEEN_FILE.exists() else {}
-    first_run = not seen_data
 
     session = requests.Session()
     session.headers.update({"User-Agent": UA, "Accept-Language": "cs-CZ,cs;q=0.9"})
@@ -223,6 +232,7 @@ def main():
     found: dict[str, list[dict]] = {}
     for search in config["hledani"]:
         name = search["nazev"]
+        first_run = name not in seen_data  # nové hledání: stávající inzeráty jen uložíme
         seen = set(seen_data.get(name, []))
         try:
             items = fetch_listings(session, search)
@@ -231,14 +241,12 @@ def main():
             continue
         new = [it for it in items if it["id"] not in seen]
         hits = [it for it in new if matches(it, search)]
-        print(f"[{name}] staženo {len(items)}, nových {len(new)}, vyhovuje {len(hits)}")
+        print(f"[{name}] staženo {len(items)}, nových {len(new)}, vyhovuje {len(hits)}"
+              + (" (první běh – e-mail neposílám)" if first_run else ""))
         if hits and (not first_run or dry):
-            found[name] = hits
+            found[name] = hits[:MAX_PER_EMAIL]
         seen_data[name] = ([it["id"] for it in items] + [i for i in seen_data.get(name, [])
                            if i not in {x["id"] for x in items}])[:MAX_SEEN]
-
-    if first_run and not dry:
-        print("První spuštění: stávající inzeráty jen ukládám, e-mail posílám až na nové.")
 
     if found:
         if dry:
@@ -252,6 +260,8 @@ def main():
             send_email(found)
 
     if not dry:
+        names = {x["nazev"] for x in config["hledani"]}
+        seen_data = {k: v for k, v in seen_data.items() if k in names}  # smazaná hledání
         SEEN_FILE.write_text(json.dumps(seen_data, ensure_ascii=False, indent=0))
 
 

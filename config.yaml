@@ -1,30 +1,35 @@
 # Nastavení hledání. Každá položka = jeden hlídací dotaz.
-# Hodnoty, které nepotřebujete, smažte nebo nechte prázdné.
 #
-# kategorie: značka podle URL na auto.bazos.cz (skoda, volkswagen, bmw, audi,
-#            ford, toyota, hyundai, kia, peugeot, renault, ...) nebo "" = všechna auta
-# psc + okruh_km: hledání v okolí (např. psc: "11000", okruh_km: 50)
+# web:       auto = auto.bazos.cz, motorky = motorky.bazos.cz
+# kategorie: seznam kategorií z URL Bazoše (např. skoda, bmw / silnicni, skutry)
+#            nebo "" = celý web (pozor: včetně náhradních dílů, pneu apod.)
+# hledat:    hledaný text (prázdné = vše)
+# cena_od / cena_do: cena v Kč
 # rok_od / rok_do / km_do: odhaduje se z textu inzerátu; když tam údaj není,
 #            inzerát se NEvyřadí (raději víc než míň)
-# stranek: kolik stránek výsledků (po 40) projít při každé kontrole
+# psc + okruh_km: hledání v okolí (např. psc: "11000", okruh_km: 50)
+# vyloucit:  inzeráty obsahující tato slova se přeskočí
+# stranek:   kolik stránek výsledků (po 40) projít v každé kategorii
 
 hledani:
-  - nazev: "Škoda Octavia do 200 tis."
-    kategorie: skoda
-    hledat: octavia
-    cena_od: 50000
-    cena_do: 200000
-    rok_od: 2012
-    km_do: 250000
-    psc: ""
-    okruh_km: 25
-    vyloucit: ["havarovan", "na díly", "nepojízdn", "bez stk", "koupím"]
+  - nazev: "Auta do 100 tis."
+    web: auto
+    kategorie: [alfa, audi, bmw, chevrolet, citroen, dacia, fiat, ford, honda,
+                hyundai, kia, mazda, mercedes, mitsubishi, nissan, opel, peugeot,
+                renault, seat, skoda, suzuki, toyota, volkswagen, volvo, ostatni,
+                veterani]
+    hledat: ""
+    cena_do: 100000
+    km_do: 300000
+    vyloucit: ["koupím", "koupim", "na díly", "na dily", "rozprodám", "rozprodam"]
     stranek: 1
 
-  - nazev: "VW Golf kombi"
-    kategorie: volkswagen
-    hledat: golf variant
-    cena_do: 250000
-    rok_od: 2014
-    vyloucit: ["havarovan", "na díly", "koupím"]
+  - nazev: "Motorky do 100 tis."
+    web: motorky
+    kategorie: [silnicni, cestovni, chopper, enduro, skutry, mopedy, ctyrkolky,
+                trikolky, minibike, veterani]
+    hledat: ""
+    cena_do: 100000
+    km_do: 300000
+    vyloucit: ["koupím", "koupim", "na díly", "na dily", "rozprodám", "rozprodam"]
     stranek: 1
