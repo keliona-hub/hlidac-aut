@@ -1,0 +1,30 @@
+# Nastavení hledání. Každá položka = jeden hlídací dotaz.
+# Hodnoty, které nepotřebujete, smažte nebo nechte prázdné.
+#
+# kategorie: značka podle URL na auto.bazos.cz (skoda, volkswagen, bmw, audi,
+#            ford, toyota, hyundai, kia, peugeot, renault, ...) nebo "" = všechna auta
+# psc + okruh_km: hledání v okolí (např. psc: "11000", okruh_km: 50)
+# rok_od / rok_do / km_do: odhaduje se z textu inzerátu; když tam údaj není,
+#            inzerát se NEvyřadí (raději víc než míň)
+# stranek: kolik stránek výsledků (po 40) projít při každé kontrole
+
+hledani:
+  - nazev: "Škoda Octavia do 200 tis."
+    kategorie: skoda
+    hledat: octavia
+    cena_od: 50000
+    cena_do: 200000
+    rok_od: 2012
+    km_do: 250000
+    psc: ""
+    okruh_km: 25
+    vyloucit: ["havarovan", "na díly", "nepojízdn", "bez stk", "koupím"]
+    stranek: 1
+
+  - nazev: "VW Golf kombi"
+    kategorie: volkswagen
+    hledat: golf variant
+    cena_do: 250000
+    rok_od: 2014
+    vyloucit: ["havarovan", "na díly", "koupím"]
+    stranek: 1
