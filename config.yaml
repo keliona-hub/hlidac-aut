@@ -9,7 +9,7 @@
 #            inzerát se NEvyřadí (raději víc než míň)
 # psc + okruh_km: hledání v okolí (např. psc: "11000", okruh_km: 50)
 # vyloucit:  inzeráty obsahující tato slova se přeskočí
-# stranek:   kolik stránek výsledků (po 40) projít v každé kategorii
+# stranek:   max. stránek (po 40) v každé kategorii; končí dřív, když narazí na známé inzeráty
 
 hledani:
   - nazev: "Auta do 100 tis."
@@ -22,7 +22,7 @@ hledani:
     cena_do: 100000
     km_do: 300000
     vyloucit: ["koupím", "koupim", "na díly", "na dily", "rozprodám", "rozprodam"]
-    stranek: 1
+    stranek: 5
 
   - nazev: "Motorky do 100 tis."
     web: motorky
@@ -32,4 +32,4 @@ hledani:
     cena_do: 100000
     km_do: 300000
     vyloucit: ["koupím", "koupim", "na díly", "na dily", "rozprodám", "rozprodam"]
-    stranek: 1
+    stranek: 5

@@ -2,7 +2,10 @@ name: Hlídač aut
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # každých 10 minut (GitHub to může o pár minut zpozdit)
+    # Jednou denně v 15:00 pražského času. GitHub počítá v UTC, proto dva časy
+    # (zimní a letní čas); skript sám pozná, který z nich má proběhnout.
+    - cron: "45 12 * * *"
+    - cron: "45 13 * * *"
   workflow_dispatch:          # ruční spuštění tlačítkem "Run workflow"
 
 permissions:
@@ -30,7 +33,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
-        run: python hlidac.py
+        run: python hlidac.py ${{ github.event_name == 'schedule' && '--denne' || '' }}
       - name: Uložit seznam viděných inzerátů
         run: |
           git config user.name "hlidac-bot"

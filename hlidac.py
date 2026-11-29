@@ -7,6 +7,8 @@ import re
 import smtplib
 import sys
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from html import escape
@@ -22,7 +24,7 @@ SEEN_FILE = ROOT / "seen.json"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0 Safari/537.36")
 MAX_SEEN = 20000  # kolik ID si pamatovat
-MAX_PER_EMAIL = 60  # pojistka proti obřím e-mailům
+MAX_PER_EMAIL = 500  # pojistka proti obřím e-mailům
 
 
 # ---------------------------------------------------------------- stahování
@@ -76,14 +78,17 @@ def parse_km(text: str) -> int | None:
     return None
 
 
-def fetch_listings(session: requests.Session, search: dict) -> list[dict]:
+def fetch_listings(session: requests.Session, search: dict, known: set) -> list[dict]:
     results = []
     seen_ids = set()
     kategorie = search.get("kategorie") or ""
     if isinstance(kategorie, str):
         kategorie = [kategorie]
     pages = [(k, p) for k in kategorie for p in range(int(search.get("stranek", 1)))]
+    done = set()  # kategorie, kde už jsme narazili na známé inzeráty
     for kat, page in pages:
+        if kat in done:
+            continue
         url, params = build_url(search, kat, page * 40)
         try:
             r = session.get(url, params=params, timeout=30)
@@ -95,7 +100,9 @@ def fetch_listings(session: requests.Session, search: dict) -> list[dict]:
         soup = BeautifulSoup(r.text, "html.parser")
         boxes = soup.select("div.inzeraty.inzeratyflex")
         if not boxes:
+            done.add(kat)
             continue
+        page_new = 0
         for box in boxes:
             a = box.select_one("h2.nadpis a")
             if not a:
@@ -105,6 +112,8 @@ def fetch_listings(session: requests.Session, search: dict) -> list[dict]:
             if not m or m.group(1) in seen_ids:
                 continue
             seen_ids.add(m.group(1))
+            if m.group(1) not in known and not box.select_one(".ztop"):
+                page_new += 1
             img = box.select_one("img.obrazek")
             popis = box.select_one("div.popis")
             cena = box.select_one("div.inzeratycena")
@@ -126,6 +135,8 @@ def fetch_listings(session: requests.Session, search: dict) -> list[dict]:
                 "year": parse_year(title + " " + desc),
                 "km": parse_km(title + " " + desc),
             })
+        if page_new < len(boxes) // 2 or not known:
+            done.add(kat)  # dál už jsou jen starší inzeráty
         time.sleep(1)  # šetrně k serveru
     return results
 
@@ -225,6 +236,16 @@ def main():
     dry = "--dry-run" in sys.argv
     config = yaml.safe_load(CONFIG_FILE.read_text(encoding="utf-8"))
     seen_data = json.loads(SEEN_FILE.read_text()) if SEEN_FILE.exists() else {}
+    last_run = seen_data.pop("_posledni_denni_beh", None)
+
+    if "--denne" in sys.argv:
+        # GitHub spouští ve 12:45 a 13:45 UTC; běžíme jen jednou, ve 14:xx pražského času
+        # (kvůli letnímu/zimnímu času), takže e-mail dorazí kolem 15:00.
+        now = datetime.now(ZoneInfo("Europe/Prague"))
+        if now.hour < 14 or last_run == now.date().isoformat():
+            print(f"Teď je {now:%H:%M} v Praze, denní kontrola se nespouští.")
+            return
+        last_run = now.date().isoformat()
 
     session = requests.Session()
     session.headers.update({"User-Agent": UA, "Accept-Language": "cs-CZ,cs;q=0.9"})
@@ -235,7 +256,7 @@ def main():
         first_run = name not in seen_data  # nové hledání: stávající inzeráty jen uložíme
         seen = set(seen_data.get(name, []))
         try:
-            items = fetch_listings(session, search)
+            items = fetch_listings(session, search, seen)
         except Exception as e:  # jedno hledání nesmí shodit ostatní
             print(f"[{name}] chyba při stahování: {e}", file=sys.stderr)
             continue
@@ -262,6 +283,7 @@ def main():
     if not dry:
         names = {x["nazev"] for x in config["hledani"]}
         seen_data = {k: v for k, v in seen_data.items() if k in names}  # smazaná hledání
+        seen_data["_posledni_denni_beh"] = last_run
         SEEN_FILE.write_text(json.dumps(seen_data, ensure_ascii=False, indent=0))
 
 
