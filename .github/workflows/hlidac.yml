@@ -49,7 +49,7 @@ jobs:
           [ -d site ] && cp -r site/. /tmp/data/
           cd /tmp/data
           git init -q -b data
-          git add trh.json
+          git add -A
           git -c user.name="hlidac-bot" -c user.email="hlidac-bot@users.noreply.github.com" \
             commit -qm "Databáze cen $(date -I)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data

@@ -358,21 +358,36 @@ def main():
     names = {s["nazev"] for s in config["hledani"]}
     data["inzeraty"] = {k: v for k, v in data["inzeraty"].items() if k in names}
 
-    if found:
-        if dry:
-            for name, items in found.items():
-                for it in items:
-                    print(f"  {it['title']} | {it['price']} Kč vs. ~{it['market'][0]} Kč "
-                          f"({it['market'][1]}×) | rok {it['year']} | {it['km']} km | {it['url']}")
+    if dry:
+        for name, items in found.items():
+            for it in items:
+                print(f"  {it['title']} | {it['price']} Kč vs. ~{it['market'][0]} Kč "
+                      f"({it['market'][1]}×) | rok {it['year']} | {it['km']} km | {it['url']}")
+        if found:
             (ROOT / "nahled_emailu.html").write_text(render_email(found), encoding="utf-8")
             print("Náhled e-mailu uložen do nahled_emailu.html")
-        else:
-            send_email(found)
+        return
 
-    if not dry:
+    # Nálezy, které se minule nepodařilo odeslat (např. špatné heslo), pošleme znovu.
+    pending = data.get("k_odeslani", {})
+    keys = ("id", "title", "url", "img", "price", "price_text", "location", "date",
+            "year", "km", "desc", "market")
+    for name, items in found.items():
+        have = {it["id"] for it in pending.get(name, [])}
+        pending.setdefault(name, []).extend(
+            {k: it[k] for k in keys} for it in items if it["id"] not in have)
+    data["k_odeslani"] = pending
+
+    # Data a přehled uložit vždy, i když pak selže e-mail.
+    def save():
         dashboard.build(data, config)
         DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
+    save()
+    if pending:
+        send_email(pending)  # při chybě skončí s chybou, nálezy zůstanou k odeslání příště
+        data.pop("k_odeslani")
+        save()
 
 if __name__ == "__main__":
     main()
