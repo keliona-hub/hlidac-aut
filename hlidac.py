@@ -33,6 +33,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0 Safari/537.36")
 DNI_HISTORIE = 180       # jak staré inzeráty brát pro odhad tržní ceny
 MAX_PER_EMAIL = 300
+MAX_PENDING = 80         # max. neodeslaných nálezů na hledání, které čekají na další pokus
 DNI_NABIDKY = 30         # jak dlouho držet nabídky ve webovém přehledu
 PAUZA = 1.0              # sekundy mezi dotazy (šetrně k Bazoši)
 
@@ -376,6 +377,9 @@ def main():
         have = {it["id"] for it in pending.get(name, [])}
         pending.setdefault(name, []).extend(
             {k: it[k] for k in keys} for it in items if it["id"] not in have)
+    # Pojistka: když e-mail dlouho neodchází, posílat jen nejvýhodnější (zbytek je v aplikaci).
+    for name in pending:
+        pending[name] = sorted(pending[name], key=lambda it: it["price"] / it["market"][0])[:MAX_PENDING]
     data["k_odeslani"] = pending
 
     # Data a přehled uložit vždy, i když pak selže e-mail.

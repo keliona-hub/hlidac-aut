@@ -44,9 +44,10 @@ jobs:
       - name: Uložit databázi cen a webový přehled (větev "data")
         if: always()
         run: |
-          [ -f trh.json ] || exit 0
-          mkdir -p /tmp/data && cp trh.json /tmp/data/
-          [ -d site ] && cp -r site/. /tmp/data/
+          # Uložit jen když kontrola opravdu proběhla (vytvořila přehled);
+          # jinak by se z větve smazala webová stránka.
+          [ -f trh.json ] && [ -f site/index.html ] || exit 0
+          mkdir -p /tmp/data && cp trh.json /tmp/data/ && cp -r site/. /tmp/data/
           cd /tmp/data
           git init -q -b data
           git add -A
