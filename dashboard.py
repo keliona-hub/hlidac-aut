@@ -24,7 +24,7 @@ def aggregate(db: dict) -> dict:
     """{model: {rok: [medián, počet, p25, p75]}} pro modely s aspoň 3 inzeráty v daném roce."""
     by = defaultdict(lambda: defaultdict(list))
     for v in db.values():
-        model, year, _km, price, _day = v
+        model, year, _km, price = v[:4]
         if model and year and price:
             by[model][year].append(price)
     out = {}
