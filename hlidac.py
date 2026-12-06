@@ -465,8 +465,9 @@ def main():
 
     # Data a přehled uložit vždy, i když pak selže e-mail.
     def save():
-        dashboard.build(data, config)
+        # nejdřív data (ta jsou cenná), potom přehled
         DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+        dashboard.build(data, config)
 
     save()
     if pending:
