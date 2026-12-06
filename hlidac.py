@@ -24,7 +24,7 @@ import yaml
 from bs4 import BeautifulSoup
 
 import dashboard
-from modely import rozpoznej
+from modely import parse_specs, rozpoznej
 
 ROOT = Path(__file__).parent
 CONFIG_FILE = ROOT / "config.yaml"
@@ -116,6 +116,7 @@ def parse_list(html: str, base: str, web: str, kat: str) -> list[dict]:
             "year": parse_year(title + " " + desc),
             "km": parse_km(title + " " + desc),
         })
+        out[-1]["fuel"], out[-1]["gear"], out[-1]["kw"] = parse_specs(title + " " + desc)
     return out
 
 
@@ -162,6 +163,8 @@ def enrich_from_detail(session, it: dict):
         it["desc_full"] = popis.get_text(" ", strip=True)
         it["year"] = it["year"] or parse_year(text)
         it["km"] = it["km"] or parse_km(text)
+        f, g, kw = parse_specs(text)
+        it["fuel"], it["gear"], it["kw"] = it["fuel"] or f, it["gear"] or g, it["kw"] or kw
     time.sleep(PAUZA / 2)
 
 
@@ -172,33 +175,56 @@ def text_ok(it: dict, s: dict) -> bool:
     return not any(w.lower() in text for w in s.get("vyloucit", []) or [])
 
 
-def market_value(it: dict, db: dict, s: dict) -> tuple[int, int] | None:
-    """Medián cen podobných inzerátů -> (cena, počet srovnání)."""
+def _r(v, i):
+    """Bezpečné čtení sloupce řádku databáze (starší řádky nemají palivo/převodovku/výkon)."""
+    return v[i] if len(v) > i else None
+
+
+def market_value(it: dict, db: dict, s: dict) -> tuple[int, int, str] | None:
+    """Medián cen podobných inzerátů -> (cena, počet srovnání, s čím se srovnávalo).
+
+    Nejdřív zkusí co nejpodobnější auta (stejné palivo, převodovka, výkon ±15 %),
+    a když jich není dost, postupně podmínky uvolňuje."""
     t = s.get("trzni_cena", {})
     min_n = t.get("min_srovnani", 5)
     y, km = it["year"], it["km"]
+    fuel, gear, kw = it.get("fuel"), it.get("gear"), it.get("kw")
     if not it["model"] or not y:
         return None
-    same = [v for k, v in db.items() if k != it["id"] and v[0] == it["model"] and v[1]]
+    near_year = [v for k, v in db.items()
+                 if k != it["id"] and v[0] == it["model"] and v[1] and abs(v[1] - y) <= 1]
 
     def km_close(v):
         return v[2] and abs(v[2] - km) <= max(40000, km * 0.3)
 
-    near_year = [v for v in same if abs(v[1] - y) <= 1]
-    if km:
-        # nejdřív jen s podobným nájezdem, pak i ty bez uvedeného nájezdu
-        attempts = [[v for v in near_year if km_close(v)],
-                    [v for v in near_year if not v[2] or km_close(v)]]
-    else:
-        attempts = [near_year]
-    for comp in attempts:
-        if len(comp) >= min_n:
-            return int(statistics.median(v[3] for v in comp)), len(comp)
+    km_tiers = [lambda v: km_close(v), lambda v: not v[2] or km_close(v)] if km else [lambda v: True]
+
+    def spec_ok(v, lvl):
+        vf, vg, vk = _r(v, 5), _r(v, 6), _r(v, 7)
+        if lvl >= 1 and fuel and vf != fuel:
+            return False
+        if lvl == 0 and fuel and vf and vf != fuel:
+            return False
+        if lvl >= 2 and gear and vg != gear:
+            return False
+        if lvl >= 3 and kw and not (vk and abs(vk - kw) <= kw * 0.15):
+            return False
+        return True
+
+    popisy = {3: [fuel, gear, kw and f"{kw} kW"], 2: [fuel, gear], 1: [fuel], 0: []}
+    levels = [lvl for lvl in (3, 2, 1, 0) if lvl == 0 or any(popisy[lvl])]
+    for lvl in levels:
+        for km_ok in km_tiers:
+            comp = [v for v in near_year if km_ok(v) and spec_ok(v, lvl)]
+            if len(comp) >= min_n:
+                popis = ", ".join(x for x in popisy[lvl] if x)
+                return int(statistics.median(v[3] for v in comp)), len(comp), popis
     return None
 
 
 def to_db_row(it: dict, today: int) -> list:
-    return [it["model"], it["year"], it["km"], it["price"], today]
+    return [it["model"], it["year"], it["km"], it["price"], today,
+            it.get("fuel"), it.get("gear"), it.get("kw")]
 
 
 def db_usable(it: dict, s: dict) -> bool:
@@ -211,13 +237,60 @@ def save_deals(data: dict, hits: list[dict], web: str):
     deals = {d["id"]: d for d in data.get("nabidky", [])
              if (today - date.fromisoformat(d["d"])).days < DNI_NABIDKY}
     for it in hits:
-        mv, n = it["market"]
+        mv, n = it["market"][:2]
         deals.setdefault(it["id"], {
+            "mo": it["model"], "f": it.get("fuel"), "g": it.get("gear"), "kw": it.get("kw"),
+            "c": it["market"][2] if len(it["market"]) > 2 else "",
             "id": it["id"], "w": web, "t": it["title"], "u": it["url"], "i": it["img"],
             "p": it["price"], "m": mv, "n": n, "s": round(100 * (1 - it["price"] / mv)),
             "y": it["year"], "k": it["km"], "l": it["location"], "d": today.isoformat(),
         })
     data["nabidky"] = sorted(deals.values(), key=lambda d: d["d"], reverse=True)
+
+
+def check_deals(session, data: dict, limit: int = 700):
+    """Zjistí u uložených nabídek, jestli inzerát ještě existuje a jestli se nezměnila cena."""
+    today = date.today().isoformat()
+    todo = [d for d in data.get("nabidky", []) if not d.get("x") and d.get("ch") != today]
+    todo.sort(key=lambda d: d.get("ch", ""))  # nejdéle nekontrolované napřed
+    gone = cheaper = 0
+    for d in todo[:limit]:
+        try:
+            r = session.get(d["u"], timeout=30)
+        except requests.RequestException:
+            continue
+        time.sleep(PAUZA / 2)
+        soup = BeautifulSoup(r.text, "html.parser")
+        d["ch"] = today
+        if not soup.select_one("h1.nadpisdetail"):
+            d["x"] = today  # Bazoš místo inzerátu ukáže výsledky hledání = smazáno/prodáno
+            gone += 1
+            continue
+        og = soup.select_one('meta[property="og:description"]')
+        m = re.search(r"Cena:\s*([\d\s\xa0]+)\s*Kč", og.get("content", "") if og else "")
+        price = parse_price(m.group(1)) if m else None
+        if price and price != d["p"]:
+            d.setdefault("p0", d["p"])
+            if price < d["p"]:
+                cheaper += 1
+            d["p"] = price
+            d["s"] = round(100 * (1 - price / d["m"]))
+    print(f"Kontrola nabídek: zkontrolováno {min(len(todo), limit)}, zmizelo {gone}, zlevněno {cheaper}")
+
+
+def doplnit_parametry(session, data: dict, config: dict):
+    """Jednorázově: projde aktuální inzeráty a doplní ke starším záznamům palivo, převodovku, výkon."""
+    for s in config["hledani"]:
+        db = data["inzeraty"].get(s["nazev"], {})
+        items = fetch_new(session, s, set(), s.get("stranek_prvni_beh", 25))
+        n = 0
+        for it in items:
+            v = db.get(it["id"])
+            if v and v[0] and len(v) < 8:
+                v.extend([None] * (8 - len(v)))
+                v[5], v[6], v[7] = it["fuel"], it["gear"], it["kw"]
+                n += 1
+        print(f"[{s['nazev']}] doplněno {n} záznamů z {len(items)} stažených")
 
 
 # ---------------------------------------------------------------- e-mail
@@ -233,10 +306,13 @@ def render_email(found: dict[str, list[dict]]) -> str:
         for it in items:
             info = " · ".join(x for x in [
                 f"rok {it['year']}" if it["year"] else "",
+                escape(it.get("fuel") or ""), escape(it.get("gear") or ""),
+                f"{it['kw']} kW" if it.get("kw") else "",
                 f"{fmt_num(it['km'])} km" if it["km"] else "",
                 escape(it["location"]), escape(it["date"]),
             ] if x)
-            mv, n = it["market"]
+            mv, n = it["market"][:2]
+            srovnani = f", {it['market'][2]}" if len(it["market"]) > 2 and it["market"][2] else ""
             sleva = round(100 * (1 - it["price"] / mv))
             parts.append(f"""
 <table cellpadding="0" cellspacing="0" style="width:100%;border:1px solid #ddd;border-radius:8px;margin-bottom:12px">
@@ -246,12 +322,12 @@ def render_email(found: dict[str, list[dict]]) -> str:
 <a href="{escape(it['url'])}" style="font-size:16px;font-weight:bold;color:#1a5fb4;text-decoration:none">{escape(it['title'])}</a>
 <div style="margin:6px 0"><span style="font-size:18px;font-weight:bold;color:#c01c28">{escape(it['price_text'])}</span>
 <span style="background:#26a269;color:#fff;border-radius:4px;padding:2px 6px;font-size:13px;font-weight:bold;margin-left:6px">−{sleva} % pod trhem</span></div>
-<div style="font-size:13px;color:#555">Obvyklá cena ≈ {fmt_num(mv)} Kč (z {n} podobných inzerátů)</div>
+<div style="font-size:13px;color:#555">Obvyklá cena ≈ {fmt_num(mv)} Kč (z {n} podobných inzerátů{escape(srovnani)})</div>
 <div style="font-size:13px;color:#555;margin-top:2px">{info}</div>
 <div style="font-size:13px;color:#333;margin-top:6px">{escape(it['desc'][:200])}…</div>
 </td></tr></table>""")
     parts.append('<p style="font-size:12px;color:#888">Hlídač aut · Bazoš · obvyklá cena je odhad '
-                 'z mediánu cen podobných inzerátů (stejný model, ±1 rok, podobný nájezd).</p></div>')
+                 'z mediánu cen podobných inzerátů (stejný model, ±1 rok, podobný nájezd; pokud je dost dat, i stejné palivo, převodovka a výkon).</p></div>')
     return "".join(parts)
 
 
@@ -301,6 +377,8 @@ def main():
     session = requests.Session()
     session.headers.update({"User-Agent": UA, "Accept-Language": "cs-CZ,cs;q=0.9"})
     today = date.today().toordinal()
+    if "--doplnit" in sys.argv:
+        doplnit_parametry(session, data, config)
     found: dict[str, list[dict]] = {}
 
     for s in config["hledani"]:
@@ -356,6 +434,9 @@ def main():
         for k in [k for k, v in db.items() if v[4] < today - DNI_HISTORIE]:
             del db[k]
 
+    if not dry:
+        check_deals(session, data)
+
     names = {s["nazev"] for s in config["hledani"]}
     data["inzeraty"] = {k: v for k, v in data["inzeraty"].items() if k in names}
 
@@ -372,11 +453,11 @@ def main():
     # Nálezy, které se minule nepodařilo odeslat (např. špatné heslo), pošleme znovu.
     pending = data.get("k_odeslani", {})
     keys = ("id", "title", "url", "img", "price", "price_text", "location", "date",
-            "year", "km", "desc", "market")
+            "year", "km", "desc", "market", "fuel", "gear", "kw")
     for name, items in found.items():
         have = {it["id"] for it in pending.get(name, [])}
         pending.setdefault(name, []).extend(
-            {k: it[k] for k in keys} for it in items if it["id"] not in have)
+            {k: it.get(k) for k in keys} for it in items if it["id"] not in have)
     # Pojistka: když e-mail dlouho neodchází, posílat jen nejvýhodnější (zbytek je v aplikaci).
     for name in pending:
         pending[name] = sorted(pending[name], key=lambda it: it["price"] / it["market"][0])[:MAX_PENDING]

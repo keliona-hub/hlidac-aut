@@ -7,6 +7,11 @@ on:
     - cron: "45 12 * * *"
     - cron: "45 13 * * *"
   workflow_dispatch:          # ruční spuštění tlačítkem "Run workflow"
+    inputs:
+      doplnit:
+        description: "Doplnit k uloženým inzerátům palivo, převodovku a výkon (trvá ~20 min)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -40,7 +45,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
-        run: python hlidac.py ${{ github.event_name == 'schedule' && '--denne' || '' }}
+        run: python hlidac.py ${{ github.event_name == 'schedule' && '--denne' || '' }} ${{ inputs.doplnit && '--doplnit' || '' }}
       - name: Uložit databázi cen a webový přehled (větev "data")
         if: always()
         run: |

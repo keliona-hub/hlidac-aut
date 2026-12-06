@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from modely import parse_specs, rozpoznej
+
 ROOT = Path(__file__).parent
 SITE = ROOT / "site"
 
@@ -34,8 +36,18 @@ def aggregate(db: dict) -> dict:
     return out
 
 
+def _migrate_deals(deals: list[dict]):
+    for d in deals:
+        if "mo" not in d:
+            b, m = rozpoznej(d["t"], "ostatni" if d["w"] == "auto" else "", d["w"])
+            d["mo"] = f"{b}|{m}" if m else None
+        if "f" not in d:
+            d["f"], d["g"], d["kw"] = parse_specs(d["t"])
+
+
 def build(data: dict, config: dict):
     SITE.mkdir(exist_ok=True)
+    _migrate_deals(data.get("nabidky", []))
     now = datetime.now(ZoneInfo("Europe/Prague"))
     searches = []
     for s in config["hledani"]:
@@ -91,12 +103,16 @@ TEMPLATE = r"""<!doctype html>
 :root{
   --bg:#f6f7f9;--card:#fff;--text:#1b1f24;--muted:#5f6b7a;--line:#e3e7ec;
   --accent:#1f6feb;--accent-soft:#e8f0fe;--good:#1a7f37;--good-soft:#dcf5e3;--price:#c4291c;
-  --shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08);
+  --shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08);--star:#c98a00;
 }
-@media (prefers-color-scheme:dark){:root{
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0f1216;--card:#181c22;--text:#e8ebef;--muted:#9aa5b1;--line:#2a3038;
   --accent:#4c8dff;--accent-soft:#1b2a44;--good:#3fb950;--good-soft:#16301e;--price:#ff7b6b;
-  --shadow:none;}}
+  --shadow:none;--star:#f2b822;color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1216;--card:#181c22;--text:#e8ebef;--muted:#9aa5b1;--line:#2a3038;
+  --accent:#4c8dff;--accent-soft:#1b2a44;--good:#3fb950;--good-soft:#16301e;--price:#ff7b6b;
+  --shadow:none;--star:#f2b822;color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);
   font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
@@ -115,8 +131,8 @@ main{max-width:900px;margin:0 auto;padding:0 16px}
 .seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
 select,input[type=number]{font:inherit;font-size:14px;padding:7px 10px;border-radius:10px;border:1px solid var(--line);
   background:var(--card);color:var(--text)}
-.card{display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;
-  margin-bottom:10px;box-shadow:var(--shadow);text-decoration:none;color:inherit}
+.card{display:flex;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;
+  margin-bottom:10px;box-shadow:var(--shadow)}
 .card img{width:120px;height:90px;object-fit:cover;border-radius:10px;flex:none;background:var(--line)}
 .card .t{font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
@@ -143,6 +159,19 @@ nav button{flex:1;max-width:220px;border:0;background:none;color:var(--muted);fo
 nav button svg{width:22px;height:22px}
 nav button.on{color:var(--accent);font-weight:600}
 .hide{display:none}
+.card{position:relative}
+.card .lnk{display:flex;gap:12px;flex:1;min-width:0;text-decoration:none;color:inherit}
+.card.gone{opacity:.55}
+.acts{display:flex;flex-direction:column;gap:4px;flex:none}
+.act{border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:10px;width:36px;height:36px;
+  display:grid;place-items:center;cursor:pointer;padding:0}
+.act svg{width:18px;height:18px}
+.act.on{color:var(--star);border-color:var(--star)}
+.act:focus-visible,.seg button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sold{background:var(--line);color:var(--muted);font-weight:700;font-size:11px;border-radius:6px;padding:2px 6px}
+.drop{background:var(--good-soft);color:var(--good);font-weight:700;font-size:11px;border-radius:6px;padding:2px 6px}
+.old{color:var(--muted);text-decoration:line-through;font-size:13px}
+.chk{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:14px;cursor:pointer}
 .note{color:var(--muted);font-size:12px;margin:8px 2px 16px}
 @media (max-width:420px){.card img{width:96px;height:76px}.stat b{font-size:17px}}
 </style>
@@ -166,9 +195,18 @@ nav button.on{color:var(--accent);font-weight:600}
         <option value="0">Sleva: vše</option><option value="20">Sleva ≥ 20 %</option>
         <option value="30">Sleva ≥ 30 %</option><option value="40">Sleva ≥ 40 %</option>
       </select>
+      <select id="f-brand" aria-label="Značka"></select>
+      <select id="f-max" aria-label="Maximální cena">
+        <option value="0">Cena: vše</option><option value="30000">do 30 000 Kč</option>
+        <option value="50000">do 50 000 Kč</option><option value="75000">do 75 000 Kč</option>
+      </select>
+    </div>
+    <div class="filters">
+      <div class="seg" id="f-show"></div>
+      <label class="chk"><input type="checkbox" id="f-gone"> Ukázat i prodané</label>
     </div>
     <div id="list"></div>
-    <p class="note">Obvyklá cena = medián nabídkových cen stejného modelu (±1 rok, podobný nájezd) na Bazoši za posledních 180 dní. Nezohledňuje výbavu ani technický stav.</p>
+    <p class="note">Obvyklá cena = medián nabídkových cen stejného modelu (±1 rok, podobný nájezd; když je dost dat, i stejné palivo, převodovka a výkon) na Bazoši za posledních 180 dní. Nezohledňuje výbavu ani technický stav. Oblíbené a skryté se pamatují jen v tomto zařízení.</p>
   </section>
 
   <section id="v-cena" class="hide">
@@ -227,42 +265,89 @@ function seg(el, opts, cur, cb) {
 }
 
 // ---------- nabídky
-const st = { web: store.get('web', 'vse'), sort: store.get('sort', 'sleva'), min: +store.get('min', 0) };
-$('#f-sort').value = st.sort; $('#f-min').value = st.min;
-seg($('#f-web'), [['vse', 'Vše'], ...webs.map(w => [w, webName(w)])], st.web, v => { st.web = v; store.set('web', v); renderList(); });
+const ICON_STAR = '<svg viewBox="0 0 24 24" fill="FILL" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg>';
+const ICON_HIDE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const ICON_SHOW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
+const loadSet = k => { try { return new Set(JSON.parse(localStorage.getItem(k) || '[]')) } catch { return new Set() } };
+const saveSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify([...v])) } catch {} };
+const fav = loadSet('fav'), hid = loadSet('hid');
+const brandOf = x => x.mo ? x.mo.split('|')[0] : '';
+const st = { web: store.get('web', 'vse'), sort: store.get('sort', 'sleva'), min: +store.get('min', 0),
+             brand: store.get('brand', ''), max: +store.get('max', 0), show: 'vse', gone: store.get('gone', '0') === '1' };
+
+function fillBrandFilter() {
+  const counts = {};
+  D.nabidky.filter(x => st.web === 'vse' || x.w === st.web).forEach(x => { const b = brandOf(x); if (b) counts[b] = (counts[b] || 0) + 1; });
+  const brands = Object.keys(counts).sort((a, b) => cap(a).localeCompare(cap(b), 'cs'));
+  if (st.brand && !brands.includes(st.brand)) st.brand = '';
+  $('#f-brand').innerHTML = '<option value="">Značka: vše</option>' +
+    brands.map(b => `<option value="${esc(b)}">${esc(cap(b))} (${counts[b]})</option>`).join('');
+  $('#f-brand').value = st.brand;
+}
+function renderShow() {
+  seg($('#f-show'), [['vse', 'Vše'], ['fav', `Oblíbené (${fav.size})`], ['hid', `Skryté (${hid.size})`]], st.show,
+      v => { st.show = v; renderList(); });
+}
+$('#f-sort').value = st.sort; $('#f-min').value = st.min; $('#f-max').value = st.max; $('#f-gone').checked = st.gone;
+seg($('#f-web'), [['vse', 'Vše'], ...webs.map(w => [w, webName(w)])], st.web,
+    v => { st.web = v; store.set('web', v); fillBrandFilter(); renderList(); });
 $('#f-sort').onchange = e => { st.sort = e.target.value; store.set('sort', st.sort); renderList(); };
 $('#f-min').onchange = e => { st.min = +e.target.value; store.set('min', st.min); renderList(); };
+$('#f-max').onchange = e => { st.max = +e.target.value; store.set('max', st.max); renderList(); };
+$('#f-brand').onchange = e => { st.brand = e.target.value; store.set('brand', st.brand); renderList(); };
+$('#f-gone').onchange = e => { st.gone = e.target.checked; store.set('gone', st.gone ? '1' : '0'); renderList(); };
+$('#list').onclick = e => {
+  const b = e.target.closest('button[data-a]'); if (!b) return;
+  const id = b.dataset.id, set = b.dataset.a === 'fav' ? fav : hid;
+  set.has(id) ? set.delete(id) : set.add(id);
+  saveSet(b.dataset.a, set); renderShow(); renderList();
+};
 
 const daysAgo = d => Math.round((new Date(D.dnes) - new Date(d)) / 864e5);
 function renderStats() {
-  const n = D.nabidky, today = n.filter(x => daysAgo(x.d) === 0).length;
+  const n = D.nabidky.filter(x => !x.x), today = n.filter(x => daysAgo(x.d) === 0).length;
   const week = n.filter(x => daysAgo(x.d) < 7).length;
   const total = D.hledani.reduce((a, h) => a + h.pocet, 0);
   $('#stats').innerHTML = `
     <div class="stat"><b>${today}</b><span>dnes nalezeno</span></div>
-    <div class="stat"><b>${week}</b><span>za 7 dní</span></div>
+    <div class="stat"><b>${fmt(n.length)}</b><span>dostupných nabídek</span></div>
     <div class="stat"><b>${fmt(total)}</b><span>sledovaných inzerátů</span></div>`;
 }
 function renderList() {
-  let n = D.nabidky.filter(x => (st.web === 'vse' || x.w === st.web) && x.s >= st.min);
+  let n = D.nabidky.filter(x => (st.web === 'vse' || x.w === st.web) && x.s >= st.min
+    && (!st.brand || brandOf(x) === st.brand) && (!st.max || x.p <= st.max)
+    && (st.gone || !x.x || fav.has(x.id))
+    && (st.show === 'fav' ? fav.has(x.id) : st.show === 'hid' ? hid.has(x.id) : !hid.has(x.id)));
   const key = { sleva: x => -x.s, datum: x => -new Date(x.d) - x.s / 1000, cena: x => x.p }[st.sort];
   n.sort((a, b) => key(a) - key(b));
   if (!n.length) {
-    $('#list').innerHTML = `<div class="empty">${D.nabidky.length ? 'Žádná nabídka neodpovídá filtru.' :
-      'Zatím tu nic není. Hlídač každý den kolem 15:00 projde nové inzeráty a výhodné nabídky se objeví tady.'}</div>`;
+    const msg = !D.nabidky.length ? 'Zatím tu nic není. Hlídač každý den kolem 15:00 projde nové inzeráty a výhodné nabídky se objeví tady.'
+      : st.show === 'fav' ? 'Zatím nemáte žádné oblíbené. Přidáte je hvězdičkou u nabídky.'
+      : st.show === 'hid' ? 'Nemáte nic skrytého.' : 'Žádná nabídka neodpovídá filtru.';
+    $('#list').innerHTML = `<div class="empty">${msg}</div>`;
     return;
   }
   $('#list').innerHTML = n.slice(0, 300).map(x => {
-    const age = daysAgo(x.d);
-    const info = [x.y && 'rok ' + x.y, x.k && fmt(x.k) + ' km', x.l].filter(Boolean).map(esc).join(' · ');
-    return `<a class="card" href="${esc(x.u)}" target="_blank" rel="noopener">
-      <img src="${esc(x.i)}" alt="" loading="lazy">
-      <div style="min-width:0">
-        <div class="t">${esc(x.t)}</div>
-        <div class="row"><span class="p">${fmt(x.p)} Kč</span><span class="badge">−${x.s} %</span>${age === 0 ? '<span class="new">NOVÉ</span>' : ''}</div>
-        <div class="meta">obvykle ≈ ${fmt(x.m)} Kč (${x.n}× srovnáno)</div>
-        <div class="meta">${info}${age > 0 ? ' · před ' + age + (age === 1 ? ' dnem' : ' dny') : ''}</div>
-      </div></a>`;
+    const age = daysAgo(x.d), isFav = fav.has(x.id), isHid = hid.has(x.id);
+    const info = [x.y && 'rok ' + x.y, x.f, x.g, x.kw && x.kw + ' kW', x.k && fmt(x.k) + ' km', x.l].filter(Boolean).map(esc).join(' · ');
+    const badges = (x.x ? '<span class="sold">PRODÁNO / SMAZÁNO</span>' : '')
+      + (!x.x && age === 0 ? '<span class="new">NOVÉ</span>' : '')
+      + (x.p0 && x.p0 > x.p ? '<span class="drop">ZLEVNĚNO</span>' : '');
+    return `<div class="card${x.x ? ' gone' : ''}">
+      <a class="lnk" href="${esc(x.u)}" target="_blank" rel="noopener">
+        <img src="${esc(x.i)}" alt="" loading="lazy">
+        <div style="min-width:0">
+          <div class="t">${esc(x.t)}</div>
+          <div class="row"><span class="p">${fmt(x.p)} Kč</span>${x.p0 && x.p0 !== x.p ? `<span class="old">${fmt(x.p0)}</span>` : ''}<span class="badge">−${x.s} %</span>${badges}</div>
+          <div class="meta">obvykle ≈ ${fmt(x.m)} Kč (${x.n}× srovnáno${x.c ? ': ' + esc(x.c) : ''})</div>
+          <div class="meta">${info}${age > 0 ? ' · nalezeno před ' + age + (age === 1 ? ' dnem' : ' dny') : ''}</div>
+        </div>
+      </a>
+      <div class="acts">
+        <button class="act${isFav ? ' on' : ''}" data-a="fav" data-id="${esc(x.id)}" aria-label="${isFav ? 'Odebrat z oblíbených' : 'Přidat do oblíbených'}" title="Oblíbené">${ICON_STAR.replace('FILL', isFav ? 'currentColor' : 'none')}</button>
+        <button class="act" data-a="hid" data-id="${esc(x.id)}" aria-label="${isHid ? 'Znovu zobrazit' : 'Skrýt'}" title="${isHid ? 'Znovu zobrazit' : 'Skrýt'}">${isHid ? ICON_SHOW : ICON_HIDE}</button>
+      </div>
+    </div>`;
   }).join('');
 }
 
@@ -308,7 +393,7 @@ function renderTrh() {
   </div>`).join('');
 }
 
-renderStats(); renderList(); fillBrands(); renderTrh();
+renderStats(); fillBrandFilter(); renderShow(); renderList(); fillBrands(); renderTrh();
 show(store.get('view', 'nabidky'));
 </script>
 </body>

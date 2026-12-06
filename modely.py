@@ -192,3 +192,30 @@ def rozpoznej(title: str, kategorie: str, web: str) -> tuple[str | None, str | N
         if m := re.search(rf"(?<![a-z0-9]){re.escape(znacka)}(?![a-z0-9])", t):
             model = _dalsi_token(t, m.end())
     return (znacka, model) if model else (None, None)
+
+
+# ---------------------------------------------------------------- palivo, převodovka, výkon
+
+_PALIVO = [
+    ("elektro", r"\b(elektromobil|bev|ev)\b|elektricky pohon|elektro auto"),
+    ("hybrid", r"\b(hybrid\w*|phev|hev)\b"),
+    ("LPG/CNG", r"\b(lpg|cng|g tec|tgi)\b"),
+    ("nafta", r"\b(nafta|naftovy|diesel\w*|tdi|cdti|hdi|bluehdi|dci|crdi|d4d|tdci|jtd\w*|multijet|cdi"
+              r"|i dtec|dtec|crd|sdi|tds|td|bluetec|ddis|tdi cr|\d\.\d ?d|[1-7]\d\dd|xd|\d{2,3} ?d)\b"),
+    ("benzín", r"\b(benzin\w*|tsi|tfsi|fsi|mpi|vvt\w*|tce|t gdi|gdi|ecoboost|\d\.\d ?i|\d \di|[1-7]\d\di|turbo"
+               r"|16v|8v|vti|thp|puretech|t jet|htp|sce|skyactiv g|mpfi|gti|ti)\b"),
+]
+_AUTOMAT = r"\b(automat|automaticka prevodovka|aut prevodovka|dsg|tiptronic|s tronic|stronic|multitronic" \
+           r"|cvt|steptronic|powershift|edc|7g tronic|9g tronic|g tronic|easytronic|at6|at8)\b"
+_MANUAL = r"\b(manual\w*|manualni prevodovka|[56] ?q|[56] ?stup\w*|[56] kvalt\w*|mt6|mt5)\b"
+
+
+def parse_specs(text: str) -> tuple[str | None, str | None, int | None]:
+    """(palivo, převodovka, výkon kW) z textu inzerátu; co nejde poznat, je None."""
+    t = " " + norm(text) + " "
+    palivo = next((p for p, rx in _PALIVO if re.search(rx, t)), None)
+    prevodovka = "automat" if re.search(_AUTOMAT, t) else "manuál" if re.search(_MANUAL, t) else None
+    kw = None
+    if m := re.search(r"\b(\d{2,3})\s?kw\b", t):
+        kw = int(m.group(1)) if 25 <= int(m.group(1)) <= 450 else None
+    return palivo, prevodovka, kw
