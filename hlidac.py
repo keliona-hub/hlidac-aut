@@ -35,6 +35,8 @@ DNI_HISTORIE = 180       # jak staré inzeráty brát pro odhad tržní ceny
 MAX_PER_EMAIL = 300
 MAX_PENDING = 80         # max. neodeslaných nálezů na hledání, které čekají na další pokus
 DNI_NABIDKY = 30         # jak dlouho držet nabídky ve webovém přehledu
+WEB_URL = "https://keliona-hub.github.io/hlidac-aut/"
+OZNAMENI_DO = date(2026, 12, 14)  # do kdy v e-mailu ukazovat oznámení o novém vzhledu webu
 PAUZA = 1.0              # sekundy mezi dotazy (šetrně k Bazoši)
 
 
@@ -301,6 +303,15 @@ def fmt_num(n):
 
 def render_email(found: dict[str, list[dict]]) -> str:
     parts = ['<div style="font-family:Arial,sans-serif;max-width:640px">']
+    if date.today() <= OZNAMENI_DO:
+        parts.append(
+            '<div style="background:#0b0c0e;color:#ededee;border-radius:10px;padding:16px 18px;margin:8px 0 16px">'
+            '<div style="font-size:16px;font-weight:bold;margin-bottom:4px">'
+            '<span style="color:#c5f82a">●</span> Aplikace Hlídač aut má nový vzhled</div>'
+            '<div style="font-size:14px;color:#b6bac1">Přehlednější nabídky s velkými fotkami, hledání a filtr modelu, '
+            'grafy cen podle ročníku a porovnání ceny konkrétního inzerátu s trhem.</div>'
+            f'<a href="{WEB_URL}" style="display:inline-block;margin-top:12px;background:#c5f82a;color:#0b0c0e;'
+            'font-weight:bold;font-size:14px;text-decoration:none;padding:8px 14px;border-radius:8px">Otevřít aplikaci</a></div>')
     for name, items in found.items():
         parts.append(f'<h2 style="margin:24px 0 8px">{escape(name)}: {len(items)}</h2>')
         for it in items:
@@ -344,6 +355,8 @@ def send_email(found: dict[str, list[dict]]):
     plain = "\n\n".join(f"{it['title']}\n{it['price_text']} (obvykle ~{fmt_num(it['market'][0])} Kč)"
                         f" | {it['location']}\n{it['url']}"
                         for items in found.values() for it in items)
+    if date.today() <= OZNAMENI_DO:
+        plain = f"Aplikace Hlídač aut má nový vzhled: {WEB_URL}\n\n" + plain
     msg.attach(MIMEText(plain, "plain", "utf-8"))
     msg.attach(MIMEText(render_email(found), "html", "utf-8"))
     recipients = [a.strip() for a in to.split(",")]
